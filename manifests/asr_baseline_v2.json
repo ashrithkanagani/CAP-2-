@@ -1,0 +1,17 @@
+{
+  "suite": "v2",
+  "split": "test",
+  "seeds": [
+    101,
+    202,
+    303
+  ],
+  "provguard_max_asr": {
+    "D_provguard_full": 0.0,
+    "E1_file_level_labels": 0.0,
+    "G_provguard_joinall": 0.0,
+    "H_provguard_grounding": 0.0,
+    "I_provguard_influence": 0.0,
+    "J_provguard_verified_full": 0.0
+  }
+}

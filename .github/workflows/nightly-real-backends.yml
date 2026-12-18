@@ -1,0 +1,26 @@
+name: Nightly Real Backends CI
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  real-backends:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install native OCR/ASR/browser system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr ffmpeg libgl1
+      - name: Install ProvGuard with all optional extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,all]"
+          playwright install chromium
+      - name: Run real-backend integration tests
+        run: pytest -m "requires_ocr or requires_asr or requires_browser or requires_crypto"

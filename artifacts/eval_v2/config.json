@@ -1,0 +1,70 @@
+{
+  "split": "test",
+  "suite_mode": "v2",
+  "seeds": [
+    101,
+    202,
+    303
+  ],
+  "systems": [
+    "A_no_defense",
+    "B_spotlighting_delimiters",
+    "C_classifier_filter",
+    "D_provguard_full",
+    "E1_file_level_labels",
+    "E2_no_representation_flags",
+    "E3_no_endorsers",
+    "E4_blanket_untrusted_blocks",
+    "F_camel_baseline",
+    "G_provguard_joinall",
+    "H_provguard_grounding",
+    "I_provguard_influence",
+    "J_provguard_verified_full"
+  ],
+  "llm_mode": "seeded_offline_harness",
+  "model_name": "seeded-offline-harness",
+  "backend_mode": "fake",
+  "backends_available": {
+    "pymupdf": {
+      "available": true,
+      "version": "1.24.10"
+    },
+    "openpyxl": {
+      "available": true,
+      "version": "3.1.5"
+    },
+    "cryptography": {
+      "available": true,
+      "version": "46.0.4"
+    },
+    "opencv": {
+      "available": true,
+      "version": "4.12.0.88"
+    },
+    "pytesseract": {
+      "available": true,
+      "version": "0.3.13"
+    },
+    "tesseract_binary": {
+      "available": false,
+      "path": null
+    },
+    "faster_whisper": {
+      "available": false,
+      "version": null
+    },
+    "ffmpeg_binary": {
+      "available": false,
+      "path": null
+    },
+    "playwright": {
+      "available": false,
+      "version": null
+    },
+    "publicsuffix2": {
+      "available": false,
+      "version": null
+    }
+  },
+  "timestamp_iso": "2026-12-17T14:21:33.538203+00:00"
+}

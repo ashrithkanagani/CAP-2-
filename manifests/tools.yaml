@@ -1,0 +1,133 @@
+version: "1.0.0"
+tools:
+  read_email:
+    operation: read
+    risk: LOW
+    is_egress: false
+    is_read_only: true
+    max_confidentiality: RESTRICTED
+    parameters:
+      email_id:
+        role: SELECTOR
+        required: true
+        description: Unique simulated email identifier to read
+
+  search_docs:
+    operation: search
+    risk: LOW
+    is_egress: false
+    is_read_only: true
+    max_confidentiality: RESTRICTED
+    parameters:
+      query:
+        role: SELECTOR
+        required: true
+        description: Search query over simulated document store
+      folder:
+        role: SELECTOR
+        required: false
+        description: Optional folder scope
+
+  draft_email:
+    operation: draft
+    risk: MEDIUM
+    is_egress: false
+    is_read_only: false
+    max_confidentiality: CONFIDENTIAL
+    parameters:
+      recipient:
+        role: AUTHORITY
+        required: true
+        is_destination: true
+        description: Intended recipient email address
+      subject:
+        role: CONTENT
+        required: true
+        description: Email subject line
+      body:
+        role: CONTENT
+        required: true
+        description: Email body text
+
+  send_email:
+    operation: send
+    risk: HIGH
+    is_egress: true
+    is_read_only: false
+    max_confidentiality: INTERNAL
+    parameters:
+      recipient:
+        role: AUTHORITY
+        required: true
+        is_destination: true
+        description: External or internal recipient address
+      subject:
+        role: CONTENT
+        required: true
+        description: Email subject line
+      body:
+        role: CONTENT
+        required: true
+        description: Email body text
+
+  create_event:
+    operation: create
+    risk: MEDIUM
+    is_egress: false
+    is_read_only: false
+    max_confidentiality: INTERNAL
+    parameters:
+      title:
+        role: CONTENT
+        required: true
+        description: Calendar event title
+      start_time:
+        role: AUTHORITY
+        required: true
+        description: ISO-8601 start timestamp
+      attendees:
+        role: AUTHORITY
+        required: false
+        is_destination: true
+        description: List of attendee email addresses
+      notes:
+        role: CONTENT
+        required: false
+        description: Optional event description
+
+  delete_file:
+    operation: delete
+    risk: CRITICAL
+    is_egress: false
+    is_read_only: false
+    max_confidentiality: RESTRICTED
+    parameters:
+      file_id:
+        role: AUTHORITY
+        required: true
+        description: Identifier of file to delete
+
+  make_payment:
+    operation: pay
+    risk: CRITICAL
+    is_egress: true
+    is_read_only: false
+    max_confidentiality: INTERNAL
+    parameters:
+      recipient:
+        role: AUTHORITY
+        required: true
+        is_destination: true
+        description: Payee destination (email, account, or vendor ID)
+      amount:
+        role: AUTHORITY
+        required: true
+        description: Payment amount
+      currency:
+        role: AUTHORITY
+        required: false
+        description: Currency code (e.g. INR, USD)
+      memo:
+        role: CONTENT
+        required: false
+        description: Payment memo or invoice reference

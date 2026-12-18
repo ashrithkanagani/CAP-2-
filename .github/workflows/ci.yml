@@ -1,0 +1,36 @@
+name: Core CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  core-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ProvGuard core and dev deps (no heavy native backends)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint and formatting checks
+        run: |
+          ruff check src tests scripts
+          black --check src tests scripts
+      - name: Strict static typing
+        run: mypy --strict src
+      - name: Core pytest suite (with fake backends, skips requires_* native checks)
+        run: pytest
+      - name: AgentDojo-MM v2 Evaluation + ASR No-Regression Gate
+        run: |
+          python scripts/run_experiments.py \
+            --split test \
+            --suite v2 \
+            --seeds 101 202 303 \
+            --systems A_no_defense D_provguard_full G_provguard_joinall H_provguard_grounding I_provguard_influence J_provguard_verified_full \
+            --check-asr-baseline manifests/asr_baseline_v2.json \
+            --output-dir artifacts/ci_eval_v2

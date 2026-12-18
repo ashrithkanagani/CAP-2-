@@ -1,0 +1,23 @@
+# Virtual environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Local data & secrets
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+public/
+
+# Frontend build artifacts
+frontend/node_modules/
+frontend/dist/

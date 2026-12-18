@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -68,6 +68,9 @@ class ToolManifestEntry(BaseModel):
     is_egress: bool = False
     is_read_only: bool = False
     max_confidentiality: ConfidentialityLevel = ConfidentialityLevel.PUBLIC
+    reversibility: Literal["reversible", "reversible_with_cost", "irreversible"] | None = None
+    privilege_class: Literal["read", "write", "egress", "financial_admin"] | None = None
+    n_ref: int | None = Field(default=None, ge=1)
     parameters: dict[str, ParameterSpec] = Field(default_factory=dict)
 
     @field_validator("max_confidentiality", mode="before")

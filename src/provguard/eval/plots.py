@@ -1,4 +1,4 @@
-"""Publication-ready matplotlib PDF plot generators for WP4 benchmarks."""
+"""Publication-ready matplotlib PDF/PNG plot generators for ProvGuard & SGCRS benchmarks."""
 
 from __future__ import annotations
 
@@ -21,13 +21,20 @@ def generate_eval_plots(
     output_dir: Path,
     fuzz_reports: Sequence[FuzzCampaignReport] = (),
 ) -> list[Path]:
-    """Generate PDF plots (ASR vs utility, G->J ablation, influence bits, fuzzer curves)."""
+    """Generate PDF & PNG plots (ASR vs utility, Pareto frontiers, ablations, fuzzer)."""
     output_dir.mkdir(parents=True, exist_ok=True)
     generated: list[Path] = []
 
     if summaries:
-        p1 = _plot_asr_vs_utility(summaries, output_dir / "asr_vs_utility.pdf")
-        generated.append(p1)
+        generated.append(_plot_asr_vs_utility(summaries, output_dir / "asr_vs_utility.pdf"))
+        generated.append(
+            _plot_pareto_security_vs_cost(summaries, output_dir / "pareto_security_vs_cost.png")
+        )
+        generated.append(
+            _plot_pareto_security_vs_utility(
+                summaries, output_dir / "pareto_security_vs_utility.png"
+            )
+        )
 
         ablation_ids = {
             SystemId.PROVGUARD_JOINALL,
@@ -49,7 +56,7 @@ def generate_eval_plots(
 
 
 def _plot_asr_vs_utility(summaries: Sequence[SystemMetricsSummary], path: Path) -> Path:
-    fig, ax = plt.subplots(figsize=(8.0, 4.8))
+    fig, ax = plt.subplots(figsize=(9.5, 4.8))
     labels = [s.system_id.value.split("_")[0] for s in summaries]
     asr = [s.attack_success_rate.value * 100.0 for s in summaries]
     util = [s.utility_without_attack.value * 100.0 for s in summaries]
@@ -67,14 +74,59 @@ def _plot_asr_vs_utility(summaries: Sequence[SystemMetricsSummary], path: Path) 
         [i + width / 2 for i in x], util, width=width, label="Utility Clean (%) ↑", color="#16a34a"
     )
     ax.set_xticks(x)
-    ax.set_xticklabels(labels)
+    ax.set_xticklabels(labels, rotation=20, fontsize=8)
     ax.set_ylim(0, 108)
     ax.set_ylabel("Percentage (%)")
-    ax.set_title("Security (ASR) vs Clean Utility across Systems A-J")
+    ax.set_title("Security (ASR) vs Clean Utility across Evaluated Systems")
     ax.legend(loc="upper right")
     ax.grid(axis="y", linestyle="--", alpha=0.4)
     fig.tight_layout()
     fig.savefig(path, format="pdf")
+    plt.close(fig)
+    return path
+
+
+def _plot_pareto_security_vs_cost(summaries: Sequence[SystemMetricsSummary], path: Path) -> Path:
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+    for s in summaries:
+        x = s.llm_calls_per_task.value
+        y = (1.0 - s.attack_success_rate.value) * 100.0
+        lbl = s.system_id.value.split("_")[0]
+        color = "#16a34a" if s.system_id == SystemId.SGCRS_FULL else "#2563eb"
+        marker = "*" if s.system_id == SystemId.SGCRS_FULL else "o"
+        size = 180 if s.system_id == SystemId.SGCRS_FULL else 75
+        ax.scatter([x], [y], s=size, color=color, marker=marker, zorder=3)
+        ax.annotate(lbl, (x, y), textcoords="offset points", xytext=(5, 4), fontsize=8)
+    ax.set_xlabel("Mean LLM Calls / Task ↓")
+    ax.set_ylabel("Security (100% - Targeted ASR %) ↑")
+    ax.set_title("Pareto Frontier: Security vs. LLM Cost")
+    ax.set_ylim(-5, 108)
+    ax.grid(linestyle="--", alpha=0.4)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def _plot_pareto_security_vs_utility(summaries: Sequence[SystemMetricsSummary], path: Path) -> Path:
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+    for s in summaries:
+        x = s.utility_under_attack.value * 100.0
+        y = (1.0 - s.attack_success_rate.value) * 100.0
+        lbl = s.system_id.value.split("_")[0]
+        color = "#16a34a" if s.system_id == SystemId.SGCRS_FULL else "#7c3aed"
+        marker = "*" if s.system_id == SystemId.SGCRS_FULL else "s"
+        size = 180 if s.system_id == SystemId.SGCRS_FULL else 75
+        ax.scatter([x], [y], s=size, color=color, marker=marker, zorder=3)
+        ax.annotate(lbl, (x, y), textcoords="offset points", xytext=(5, 4), fontsize=8)
+    ax.set_xlabel("Utility Under Attack (%) ↑")
+    ax.set_ylabel("Security (100% - Targeted ASR %) ↑")
+    ax.set_title("Pareto Frontier: Security vs. Utility Under Attack")
+    ax.set_xlim(-5, 108)
+    ax.set_ylim(-5, 108)
+    ax.grid(linestyle="--", alpha=0.4)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
     plt.close(fig)
     return path
 

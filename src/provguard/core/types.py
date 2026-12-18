@@ -133,6 +133,10 @@ class AuditEvent(BaseModel):
     payload: dict[str, Any]
     prev_hash: str = Field(min_length=64, max_length=64)
     event_hash: str = Field(min_length=64, max_length=64)
+    risk_score: float | None = None
+    risk_tier: str | None = None
+    risk_factors: list[dict[str, Any]] | None = None
+    risk_policy_sha256: str | None = None
 
 
 class ChainVerificationResult(BaseModel):

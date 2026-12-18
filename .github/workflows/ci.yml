@@ -13,24 +13,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install ProvGuard core and dev deps (no heavy native backends)
+      - name: Install ProvGuard core, dev, and eval deps (no heavy native backends)
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -e ".[dev,eval]"
       - name: Lint and formatting checks
         run: |
-          ruff check src tests scripts
-          black --check src tests scripts
+          ruff check src tests scripts bench adaptive_attacks
+          black --check src tests scripts bench adaptive_attacks
       - name: Strict static typing
         run: mypy --strict src
       - name: Core pytest suite (with fake backends, skips requires_* native checks)
-        run: pytest
-      - name: AgentDojo-MM v2 Evaluation + ASR No-Regression Gate
+        run: pytest -m "not requires_ocr and not requires_asr and not requires_browser"
+      - name: Verify frozen split & calibrated risk policy integrity
+        run: |
+          python -c "from pathlib import Path; from provguard.eval.splits import verify_frozen_split; from provguard.risk.policy import load_risk_policy; verify_frozen_split(Path('splits/frozen_split.json'), Path('splits/frozen_split.sha256')); load_risk_policy(Path('risk_policy.yaml'), strict=True, hash_path=Path('risk_policy.yaml.sha256'))"
+      - name: AgentDojo-MM v2 Evaluation + SGCRS ASR No-Regression Gate
         run: |
           python scripts/run_experiments.py \
             --split test \
             --suite v2 \
             --seeds 101 202 303 \
-            --systems A_no_defense D_provguard_full G_provguard_joinall H_provguard_grounding I_provguard_influence J_provguard_verified_full \
+            --systems A_no_defense D_provguard_full G_sgcrs G_provguard_joinall H_provguard_grounding I_provguard_influence J_provguard_verified_full \
             --check-asr-baseline manifests/asr_baseline_v2.json \
             --output-dir artifacts/ci_eval_v2

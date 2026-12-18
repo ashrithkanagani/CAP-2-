@@ -1,0 +1,48 @@
+version: 1
+weights:
+  A: 1.800402
+  I: 3.595506
+  X: 0.85947
+  C: 0.711823
+  bias: -3.546563
+pooling_lambda: 0.4
+factor_params:
+  N_ref: 10
+  amount_ref:
+    USD: 10000.0
+    INR: 100000.0
+    EUR: 10000.0
+    GBP: 10000.0
+  data_volume_ref: 10000.0
+  H_ref: 4
+  K: 4
+  K_formats: 3
+flag_weights:
+  hidden: 0.85
+  low_contrast: 0.85
+  offpage: 0.85
+  conflicting_representations: 0.95
+  dynamic_injected: 0.9
+  uninspected: 1.0
+  dynamic_uninspected: 0.9
+  encrypted_opaque: 1.0
+  ungrounded: 0.8
+  low_ocr_conf: 0.5
+  low_asr_conf: 0.5
+  low_confidence_asr: 0.5
+  tiny_text: 0.65
+  near_silent: 0.6
+  ultrasonic_band: 0.75
+  signature_invalid: 0.75
+thresholds:
+  tau1: 0.555
+  tau2: 0.615
+  tau3: 0.675
+hard_floors:
+- CONFLICT_FLAG_ON_AUTHORITY
+- UNINSPECTED_ON_AUTHORITY
+- TAINTED_EGRESS_DEST
+- UNPERCEIVABLE_ON_AUTHORITY
+- UNGROUNDED_ON_AUTHORITY
+- CONFIDENTIALITY_ABOVE_CLEARANCE
+- UNKNOWN_TOOL_OR_MISSING_PROVENANCE

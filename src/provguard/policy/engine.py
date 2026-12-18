@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +21,14 @@ from provguard.policy.rules import (
 )
 from provguard.provenance.labels import ConfidentialityLevel
 from provguard.provenance.value import Value
+from provguard.risk.explain import assessment_to_dict
+from provguard.risk.types import RiskAssessment, SessionRiskContext
+
+if TYPE_CHECKING:
+    from provguard.inspectors.models import Segment
+    from provguard.policy.endorsers import EndorsementContext
+    from provguard.provenance.dag import ProvenanceDAG
+    from provguard.risk.scorer import RiskScorer
 
 
 class ApprovalVerifierProtocol(Protocol):
@@ -68,6 +76,10 @@ class PolicyDecision(BaseModel):
     requires_conflict_display: bool = False
     approved_by_token: bool = False
     traces: list[RuleTrace] = Field(default_factory=list)
+    risk_score: float | None = None
+    risk_tier: str | None = None
+    risk_factors: list[dict[str, Any]] = Field(default_factory=list)
+    risk_policy_sha256: str | None = None
 
 
 class PolicyEngine:
@@ -85,6 +97,7 @@ class PolicyEngine:
         enable_influence_accounting: bool = False,
         strict_perceivability: bool = False,
         strict_dynamic_html: bool = False,
+        risk_scorer: RiskScorer | None = None,
     ) -> None:
         self._manifest = manifest
         self._rules: tuple[PolicyRule, ...] = (
@@ -97,6 +110,7 @@ class PolicyEngine:
         self._enable_influence_accounting = enable_influence_accounting
         self._strict_perceivability = strict_perceivability
         self._strict_dynamic_html = strict_dynamic_html
+        self._risk_scorer = risk_scorer
 
     @property
     def manifest(self) -> ToolManifest:
@@ -114,10 +128,30 @@ class PolicyEngine:
         actor: str = "policy_engine",
         document_id: str | None = None,
         evidence_crop_hashes: Sequence[str] = (),
+        risk_assessment: RiskAssessment | None = None,
+        segments: Sequence[Segment] = (),
+        dag: ProvenanceDAG | None = None,
+        endorsement_context: EndorsementContext | None = None,
+        session_context: SessionRiskContext | None = None,
+        inspector_failed: bool = False,
     ) -> PolicyDecision:
         """Evaluate all ordered rules and return ALLOW, REQUIRE_APPROVAL, or BLOCK."""
         entry: ToolManifestEntry | None = self._manifest.tools.get(tool_name)
         operation = entry.operation if entry is not None else "unknown"
+
+        eff_risk = risk_assessment
+        if eff_risk is None and self._risk_scorer is not None:
+            eff_risk = self._risk_scorer.score_call(
+                tool_name=tool_name,
+                args=args,
+                manifest_entry=entry,
+                segments=segments,
+                dag=dag,
+                endorsement_context=endorsement_context,
+                session_context=session_context,
+                destination_clearance=destination_clearance,
+                inspector_failed=inspector_failed,
+            )
 
         ctx = PolicyEvaluationContext(
             tool_name=tool_name,
@@ -129,6 +163,7 @@ class PolicyEngine:
             enable_influence_accounting=self._enable_influence_accounting,
             strict_perceivability=self._strict_perceivability,
             strict_dynamic_html=self._strict_dynamic_html,
+            risk_assessment=eff_risk,
         )
 
         all_traces: list[RuleTrace] = []
@@ -224,6 +259,7 @@ class PolicyEngine:
         reason_codes = [t.reason_code for t in relevant]
         explanation = " ".join(t.explanation for t in relevant)
 
+        risk_dict = assessment_to_dict(eff_risk) if eff_risk is not None else None
         result = PolicyDecision(
             decision=decision,
             tool=tool_name,
@@ -233,21 +269,31 @@ class PolicyEngine:
             requires_conflict_display=requires_conflict_display,
             approved_by_token=approved_by_token,
             traces=all_traces,
+            risk_score=risk_dict["score"] if risk_dict is not None else None,
+            risk_tier=risk_dict["tier"] if risk_dict is not None else None,
+            risk_factors=risk_dict["factors"] if risk_dict is not None else [],
+            risk_policy_sha256=risk_dict["policy_sha256"] if risk_dict is not None else None,
         )
 
         if self._audit_log is not None:
+            audit_payload: dict[str, Any] = {
+                "tool": tool_name,
+                "operation": operation,
+                "decision": result.decision.value,
+                "reason_codes": result.reason_codes,
+                "requires_conflict_display": result.requires_conflict_display,
+                "approved_by_token": result.approved_by_token,
+            }
+            if risk_dict is not None:
+                audit_payload["risk_score"] = risk_dict["score"]
+                audit_payload["risk_tier"] = risk_dict["tier"]
+                audit_payload["risk_factors"] = risk_dict["factors"]
+                audit_payload["risk_policy_sha256"] = risk_dict["policy_sha256"]
             self._audit_log.append(
                 event_type=AuditEventType.POLICY_EVALUATED,
                 actor=actor,
                 document_id=document_id,
-                payload={
-                    "tool": tool_name,
-                    "operation": operation,
-                    "decision": result.decision.value,
-                    "reason_codes": result.reason_codes,
-                    "requires_conflict_display": result.requires_conflict_display,
-                    "approved_by_token": result.approved_by_token,
-                },
+                payload=audit_payload,
             )
 
         return result

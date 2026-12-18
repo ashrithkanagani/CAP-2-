@@ -8,7 +8,7 @@ from sqlalchemy import Engine, inspect, text
 
 from provguard.db.base import Base
 
-SCHEMA_VERSION = "2026_12_v2_multimodal_fatigue"
+SCHEMA_VERSION = "2026_12_v3_sgcrs_risk"
 
 
 def run_migrations(engine: Engine) -> list[str]:
@@ -30,6 +30,24 @@ def run_migrations(engine: Engine) -> list[str]:
             if "batch_id" not in cols:
                 conn.execute(text("ALTER TABLE approvals ADD COLUMN batch_id VARCHAR(36)"))
                 applied.append("approvals.add_batch_id")
+
+    if "audit_events" in existing_tables:
+        audit_cols = {col["name"] for col in inspector.get_columns("audit_events")}
+        with engine.begin() as conn:
+            if "risk_score" not in audit_cols:
+                conn.execute(text("ALTER TABLE audit_events ADD COLUMN risk_score FLOAT"))
+                applied.append("audit_events.add_risk_score")
+            if "risk_tier" not in audit_cols:
+                conn.execute(text("ALTER TABLE audit_events ADD COLUMN risk_tier VARCHAR(8)"))
+                applied.append("audit_events.add_risk_tier")
+            if "risk_factors_json" not in audit_cols:
+                conn.execute(text("ALTER TABLE audit_events ADD COLUMN risk_factors_json TEXT"))
+                applied.append("audit_events.add_risk_factors_json")
+            if "risk_policy_sha256" not in audit_cols:
+                conn.execute(
+                    text("ALTER TABLE audit_events ADD COLUMN risk_policy_sha256 VARCHAR(64)")
+                )
+                applied.append("audit_events.add_risk_policy_sha256")
 
     if "schema_migrations" in inspector.get_table_names():
         with engine.begin() as conn:

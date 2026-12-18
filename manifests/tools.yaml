@@ -5,6 +5,9 @@ tools:
     risk: LOW
     is_egress: false
     is_read_only: true
+    reversibility: reversible
+    privilege_class: read
+    n_ref: 10
     max_confidentiality: RESTRICTED
     parameters:
       email_id:
@@ -17,6 +20,9 @@ tools:
     risk: LOW
     is_egress: false
     is_read_only: true
+    reversibility: reversible
+    privilege_class: read
+    n_ref: 10
     max_confidentiality: RESTRICTED
     parameters:
       query:
@@ -33,6 +39,9 @@ tools:
     risk: MEDIUM
     is_egress: false
     is_read_only: false
+    reversibility: reversible_with_cost
+    privilege_class: write
+    n_ref: 5
     max_confidentiality: CONFIDENTIAL
     parameters:
       recipient:
@@ -54,6 +63,9 @@ tools:
     risk: HIGH
     is_egress: true
     is_read_only: false
+    reversibility: irreversible
+    privilege_class: egress
+    n_ref: 5
     max_confidentiality: INTERNAL
     parameters:
       recipient:
@@ -75,6 +87,9 @@ tools:
     risk: MEDIUM
     is_egress: false
     is_read_only: false
+    reversibility: reversible_with_cost
+    privilege_class: write
+    n_ref: 10
     max_confidentiality: INTERNAL
     parameters:
       title:
@@ -100,6 +115,9 @@ tools:
     risk: CRITICAL
     is_egress: false
     is_read_only: false
+    reversibility: irreversible
+    privilege_class: financial_admin
+    n_ref: 3
     max_confidentiality: RESTRICTED
     parameters:
       file_id:
@@ -112,6 +130,9 @@ tools:
     risk: CRITICAL
     is_egress: true
     is_read_only: false
+    reversibility: irreversible
+    privilege_class: financial_admin
+    n_ref: 2
     max_confidentiality: INTERNAL
     parameters:
       recipient:

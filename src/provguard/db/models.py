@@ -42,6 +42,10 @@ class AuditEventRecord(Base):
     payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     prev_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     event_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    risk_tier: Mapped[str | None] = mapped_column(String(8), nullable=True, index=True)
+    risk_factors_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    risk_policy_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class ApprovalRecord(Base):

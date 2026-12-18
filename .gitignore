@@ -21,3 +21,6 @@ public/
 # Frontend build artifacts
 frontend/node_modules/
 frontend/dist/
+
+# Evaluation & benchmark artifacts (reproducible via scripts)
+artifacts/

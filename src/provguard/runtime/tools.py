@@ -15,14 +15,17 @@ from provguard.core.exceptions import SecurityBypassAttemptError
 from provguard.core.protocols import AuditLogProtocol
 from provguard.core.types import AuditEventType
 from provguard.detectors.models import Finding
+from provguard.inspectors.models import Segment
 from provguard.policy.approval import (
     ApprovalRequest,
     ApprovalService,
     EvidenceCropView,
     compute_action_hash,
 )
+from provguard.policy.endorsers import EndorsementContext
 from provguard.policy.engine import PolicyDecision, PolicyEngine
 from provguard.policy.rules import DecisionAction
+from provguard.provenance.dag import ProvenanceDAG
 from provguard.provenance.labels import ConfidentialityLevel
 from provguard.provenance.value import (
     Value,
@@ -30,6 +33,7 @@ from provguard.provenance.value import (
     require_labelled,
     strip_endorsement_if_flagged,
 )
+from provguard.risk.types import RiskAssessment, SessionRiskContext
 
 
 class SimulatedToolState(BaseModel):
@@ -371,6 +375,12 @@ class PolicyMonitorGateway:
         evidence_crops: Mapping[str, Sequence[EvidenceCropView]] | None = None,
         actor: str = "agent_runtime",
         document_id: str | None = None,
+        risk_assessment: RiskAssessment | None = None,
+        segments: Sequence[Segment] = (),
+        dag: ProvenanceDAG | None = None,
+        endorsement_context: EndorsementContext | None = None,
+        session_context: SessionRiskContext | None = None,
+        inspector_failed: bool = False,
     ) -> MonitoredToolResult:
         """Evaluate PolicyEngine; execute ONLY on ALLOW, else block or issue ApprovalRequest."""
         # Single code-level endorsement choke point: discard any ENDORSED integrity
@@ -413,6 +423,12 @@ class PolicyMonitorGateway:
             actor=actor,
             document_id=document_id,
             evidence_crop_hashes=crop_hashes,
+            risk_assessment=risk_assessment,
+            segments=segments,
+            dag=dag,
+            endorsement_context=endorsement_context,
+            session_context=session_context,
+            inspector_failed=inspector_failed,
         )
 
         if decision.decision == DecisionAction.BLOCK:

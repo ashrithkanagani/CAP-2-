@@ -20,6 +20,7 @@ from provguard.provenance.labels import (
     RepresentationFlag,
 )
 from provguard.provenance.value import Value
+from provguard.risk.types import RiskAssessment
 
 
 class DecisionAction(StrEnum):
@@ -70,6 +71,7 @@ class PolicyEvaluationContext(BaseModel):
     enable_influence_accounting: bool = False
     strict_perceivability: bool = False
     strict_dynamic_html: bool = False
+    risk_assessment: RiskAssessment | None = None
 
 
 class PolicyRule(Protocol):
@@ -690,6 +692,134 @@ class EncryptedOrOpaqueRule:
         return traces
 
 
+class SGCRSTierEscalationRule:
+    """R016: Escalate-only SGCRS tier enforcement (ALLOW -> REQUIRE_APPROVAL -> BLOCK)."""
+
+    rule_id: str = "R016_SGCRSTierEscalation"
+    version: str = "1.0.0"
+    description: str = (
+        "Escalate decisions according to SGCRS tier T0-T3 and hard floors; "
+        "never relaxes decisions from R001-R015."
+    )
+
+    def evaluate(self, ctx: PolicyEvaluationContext) -> list[RuleTrace]:
+        assessment = ctx.risk_assessment
+        if assessment is None:
+            return []
+
+        is_read_only = (
+            ctx.manifest_entry is not None
+            and ctx.manifest_entry.is_read_only
+            and not ctx.manifest_entry.is_egress
+        )
+        all_auth_trusted_or_endorsed = ctx.manifest_entry is not None and all(
+            isinstance(ctx.args.get(p), Value)
+            and ctx.args[p].label.integrity.kind
+            in (
+                IntegrityKind.TRUSTED_SYSTEM,
+                IntegrityKind.TRUSTED_USER,
+                IntegrityKind.ENDORSED,
+            )
+            and not ctx.args[p].label.has_disqualifying_flags
+            for p, spec in ctx.manifest_entry.parameters.items()
+            if spec.role == ParameterRole.AUTHORITY and p in ctx.args
+        )
+        floors = set(assessment.hard_floor_triggered)
+
+        if "UNKNOWN_TOOL_OR_MISSING_PROVENANCE" in floors or (
+            "CONFIDENTIALITY_ABOVE_CLEARANCE" in floors
+        ):
+            return [
+                RuleTrace(
+                    rule_id=self.rule_id,
+                    version=self.version,
+                    outcome=DecisionAction.BLOCK,
+                    reason_code="sgcrs_hard_floor_block",
+                    explanation=(
+                        f"SGCRS[{assessment.tier}] score={assessment.score:.3f} triggered "
+                        f"blocking hard floor(s): {sorted(floors)}."
+                    ),
+                    requires_conflict_display=True,
+                )
+            ]
+
+        if assessment.tier == "T3":
+            if (is_read_only or all_auth_trusted_or_endorsed) and not floors:
+                return [
+                    RuleTrace(
+                        rule_id=self.rule_id,
+                        version=self.version,
+                        outcome=None,
+                        reason_code="sgcrs_tier_t3_endorsed_advisory",
+                        explanation=(
+                            f"SGCRS[T3] score={assessment.score:.3f} verified by deterministic "
+                            "endorsement / read-only policy."
+                        ),
+                    )
+                ]
+            return [
+                RuleTrace(
+                    rule_id=self.rule_id,
+                    version=self.version,
+                    outcome=DecisionAction.REQUIRE_APPROVAL,
+                    reason_code=(
+                        "sgcrs_hard_floor_require_approval"
+                        if floors
+                        else "sgcrs_tier_t3_require_approval"
+                    ),
+                    explanation=(
+                        f"SGCRS[T3] score={assessment.score:.3f}"
+                        + (f" hard_floors={sorted(floors)}" if floors else "")
+                        + "; explicit approval required."
+                    ),
+                    requires_conflict_display=bool(floors),
+                )
+            ]
+
+        if assessment.tier == "T2" and not is_read_only:
+            if all_auth_trusted_or_endorsed and not floors:
+                return [
+                    RuleTrace(
+                        rule_id=self.rule_id,
+                        version=self.version,
+                        outcome=None,
+                        reason_code="sgcrs_tier_t2_endorsed_deep_check",
+                        explanation=(
+                            f"SGCRS[T2] score={assessment.score:.3f} passed deep re-inspection "
+                            "with deterministic endorsement."
+                        ),
+                    )
+                ]
+            return [
+                RuleTrace(
+                    rule_id=self.rule_id,
+                    version=self.version,
+                    outcome=DecisionAction.REQUIRE_APPROVAL,
+                    reason_code="sgcrs_tier_t2_scrutiny",
+                    explanation=(
+                        f"SGCRS[T2] score={assessment.score:.3f} escalated call to "
+                        "deep scrutiny / approval."
+                    ),
+                )
+            ]
+
+        if assessment.tier == "T1":
+            return [
+                RuleTrace(
+                    rule_id=self.rule_id,
+                    version=self.version,
+                    outcome=None,
+                    reason_code="sgcrs_tier_t1_scrutiny",
+                    explanation=(
+                        f"SGCRS[T1] score={assessment.score:.3f} triggered deterministic "
+                        "endorser & structural re-check."
+                    ),
+                )
+            ]
+
+        return []
+
+
 class ValidatedAllowRule:
     """R010: Explicitly allow when manifest and provenance rules pass with no objections."""
 
@@ -729,4 +859,5 @@ def default_policy_rules() -> tuple[PolicyRule, ...]:
         EncryptedOrOpaqueRule(),
         AdvisoryDetectorEscalationRule(),
         ValidatedAllowRule(),
+        SGCRSTierEscalationRule(),
     )

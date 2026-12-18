@@ -201,7 +201,7 @@ def etld_plus_one(domain: str) -> str:
     try:
         ps2: Any = importlib.import_module("publicsuffix2")
         reg = str(ps2.get_sld(ascii_host) or "").lower()
-        if reg:
+        if reg and "." in reg:
             return reg
     except ImportError:
         pass

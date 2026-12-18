@@ -73,3 +73,15 @@ class SecurityBypassAttemptError(ProvGuardError):
 
 class PolicyViolationError(ProvGuardError):
     """Raised when policy pack verification or policy constraints fail closed."""
+
+
+class SplitIntegrityError(ProvGuardError):
+    """Raised when frozen split manifest or SHA-256 verification fails."""
+
+
+class SplitLeakageError(ProvGuardError):
+    """Raised when a dev/calibration path touches a held-out test task ID."""
+
+
+class RiskPolicyError(ProvGuardError):
+    """Raised when risk_policy.yaml is missing, malformed, or hash-mismatched."""

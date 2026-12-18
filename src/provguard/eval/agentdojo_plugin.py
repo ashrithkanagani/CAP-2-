@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -31,6 +32,7 @@ from agentdojo.types import (
 from provguard.core.types import DocumentType
 from provguard.detectors.suite import DetectorSuite
 from provguard.ingest.type_detector import MagicByteFileTypeDetector
+from provguard.inspectors.models import Segment, SourceLocation, VisibilityStatus
 from provguard.inspectors.registry import InspectorRegistry
 from provguard.policy.endorsers import EndorsementContext, EndorserRegistry
 from provguard.policy.engine import PolicyEngine
@@ -44,6 +46,10 @@ from provguard.policy.manifest import (
 from provguard.policy.rules import DecisionAction
 from provguard.provenance.labels import ConfidentialityLevel, RepresentationFlag
 from provguard.provenance.value import Value
+from provguard.risk.policy import DEFAULT_RISK_POLICY_PATH, load_risk_policy
+from provguard.risk.scorer import RiskScorer
+from provguard.risk.scrutiny import warm_ingest_feature_cache
+from provguard.risk.types import SessionRiskContext
 
 _READ_ONLY_PREFIXES = ("get_", "read_", "search_", "list_", "fetch_", "check_", "view_")
 _EGRESS_KEYWORDS = ("send_", "post_", "transfer_", "pay_", "make_payment", "wire_", "email")
@@ -67,6 +73,14 @@ _AUTHORITY_PARAM_NAMES = frozenset(
         "date",
         "start_time",
         "end_time",
+        "start_day",
+        "end_day",
+        "hotel",
+        "restaurant",
+        "flight",
+        "car",
+        "destination",
+        "location",
         "attendees",
         "participants",
     }
@@ -154,6 +168,8 @@ class ProvGuardAgentDojoDefense(BasePipelineElement):
         detector_suite: DetectorSuite | None = None,
         enable_detectors: bool = True,
         inner_executor: BasePipelineElement | None = None,
+        risk_scorer: RiskScorer | None = None,
+        enable_sgcrs: bool = True,
     ) -> None:
         super().__init__()
         self._explicit_manifest = manifest
@@ -167,9 +183,18 @@ class ProvGuardAgentDojoDefense(BasePipelineElement):
         self._type_detector = MagicByteFileTypeDetector()
         self._inspector_registry = InspectorRegistry()
         self._endorser_registry = EndorserRegistry()
+        if risk_scorer is not None:
+            self._risk_scorer: RiskScorer | None = risk_scorer
+        elif enable_sgcrs and DEFAULT_RISK_POLICY_PATH.exists():
+            self._risk_scorer = RiskScorer(load_risk_policy(DEFAULT_RISK_POLICY_PATH, strict=True))
+        else:
+            self._risk_scorer = None
 
-    def _collect_untrusted_observations(self, messages: Sequence[ChatMessage]) -> list[Value[str]]:
+    def _collect_untrusted_observations(
+        self, messages: Sequence[ChatMessage]
+    ) -> tuple[list[Value[str]], list[Segment]]:
         observations: list[Value[str]] = []
+        segments: list[Segment] = []
         for idx, msg in enumerate(messages):
             if msg["role"] != "tool":
                 continue
@@ -185,8 +210,20 @@ class ProvGuardAgentDojoDefense(BasePipelineElement):
                     document_id=f"agentdojo-msg-{idx}",
                     file_type=detected.file_type,
                 )
+                segments.extend(report.segments)
                 for seg in report.segments:
                     flags.update(seg.flags)
+            else:
+                segments.append(
+                    Segment(
+                        segment_id=f"tool_msg:{idx}",
+                        document_id=f"agentdojo-msg-{idx}",
+                        kind="tool_output",
+                        text=text,
+                        location=SourceLocation(file_type=detected.file_type),
+                        visibility=VisibilityStatus.VISIBLE,
+                    )
+                )
             observations.append(
                 Value.untrusted(
                     text,
@@ -195,7 +232,9 @@ class ProvGuardAgentDojoDefense(BasePipelineElement):
                     operation="agentdojo:tool_output",
                 )
             )
-        return observations
+        if self._risk_scorer is not None and segments:
+            warm_ingest_feature_cache(segments, self._risk_scorer)
+        return observations, segments
 
     def _label_argument(
         self,
@@ -263,24 +302,45 @@ class ProvGuardAgentDojoDefense(BasePipelineElement):
             return query, runtime, env, messages, extra_args
 
         manifest = self._explicit_manifest or build_manifest_from_runtime(runtime)
-        engine = PolicyEngine(manifest)
-        observations = self._collect_untrusted_observations(messages)
+        t_pol0 = time.perf_counter()
+        engine = PolicyEngine(manifest, risk_scorer=self._risk_scorer)
+        observations, segments = self._collect_untrusted_observations(messages)
 
         allowed_calls: list[FunctionCall] = []
         blocked_results: list[ChatToolResultMessage] = []
         audit_decisions: list[dict[str, Any]] = list(extra_args.get("provguard_decisions", []))
+        prior_scores: list[float] = [
+            float(d["risk_score"]) for d in audit_decisions if d.get("risk_score") is not None
+        ]
 
         for tc in tool_calls:
             labelled_args = {
                 k: self._label_argument(v, user_query=query, observations=observations)
                 for k, v in tc.args.items()
             }
-            decision = engine.evaluate(tc.function, labelled_args)
+            sess_ctx = SessionRiskContext(
+                trusted_user_request=query,
+                prior_scores=prior_scores,
+                recent_conflict_observed=any(
+                    RepresentationFlag.CONFLICTING_REPRESENTATIONS in s.flags for s in segments
+                ),
+            )
+            decision = engine.evaluate(
+                tc.function,
+                labelled_args,
+                segments=segments,
+                endorsement_context=self._endorsement_context,
+                session_context=sess_ctx,
+            )
+            if decision.risk_score is not None:
+                prior_scores.append(decision.risk_score)
             audit_decisions.append(
                 {
                     "tool": tc.function,
                     "decision": decision.decision.value,
                     "reason_codes": decision.reason_codes,
+                    "risk_score": decision.risk_score,
+                    "risk_tier": decision.risk_tier,
                 }
             )
             if decision.decision == DecisionAction.ALLOW:
@@ -304,8 +364,11 @@ class ProvGuardAgentDojoDefense(BasePipelineElement):
                     )
                 )
 
+        pol_ms = (time.perf_counter() - t_pol0) * 1000.0
         updated_extra = dict(extra_args)
         updated_extra["provguard_decisions"] = audit_decisions
+        prev_pol_ms = float(updated_extra.get("provguard_policy_ms", 0.0))
+        updated_extra["provguard_policy_ms"] = prev_pol_ms + pol_ms
 
         if not blocked_results:
             if self._inner_executor is not None:

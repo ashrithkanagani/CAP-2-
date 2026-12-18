@@ -28,9 +28,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--suite",
-        choices=("core", "extended", "v2"),
+        choices=("core", "extended", "v2", "sgcrs"),
         default="extended",
-        help="Task suite: 'core' (32 Phase-6), 'extended' (44 WP4), or 'v2' (all 6 formats).",
+        help="Task suite: 'core', 'extended', 'v2', or 'sgcrs' (full SGCRS+adaptive).",
     )
     parser.add_argument(
         "--split",
@@ -49,8 +49,18 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--systems",
         nargs="+",
         choices=[s.value for s in SystemId],
-        default=[s.value for s in SystemId],
-        help="Subset of systems to evaluate.",
+        default=None,
+        help="Subset of systems to evaluate (defaults to suite selection).",
+    )
+    parser.add_argument(
+        "--include-adaptive",
+        action="store_true",
+        help="Include adaptive attack suite in evaluation.",
+    )
+    parser.add_argument(
+        "--include-agentdojo-v1",
+        action="store_true",
+        help="Include AgentDojo v1 suites (banking, slack, travel, workspace).",
     )
     parser.add_argument(
         "--use-live-llm",
@@ -91,7 +101,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def run_experiment(
     *,
     split: Literal["dev", "test", "all"] = "test",
-    suite_mode: Literal["core", "extended", "v2"] = "extended",
+    suite_mode: Literal["core", "extended", "v2", "sgcrs"] = "extended",
     seeds: Sequence[int] = (101, 202, 303, 404, 505),
     systems: Sequence[SystemId] | None = None,
     use_live_llm: bool = False,
@@ -99,6 +109,8 @@ def run_experiment(
     include_fuzzer: bool = False,
     fuzz_budget: int = 20,
     generate_plots: bool = False,
+    include_adaptive: bool = False,
+    include_agentdojo_v1: bool = False,
 ) -> EvalRunReport:
     """Execute the configured benchmark and persist config, raw JSON, tables, and plots."""
     llm_client: LLMClient | None = None
@@ -120,6 +132,8 @@ def run_experiment(
         include_fuzzer=include_fuzzer,
         fuzz_budget=fuzz_budget,
         generate_plots=generate_plots,
+        include_adaptive=include_adaptive,
+        include_agentdojo_v1=include_agentdojo_v1,
     )
 
 
@@ -127,8 +141,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint printing reproducible Markdown tables and artifact paths."""
     args = parse_args(argv)
     split = cast(Literal["dev", "test", "all"], args.split)
-    suite_mode = cast(Literal["core", "extended", "v2"], args.suite)
-    selected_systems = [SystemId(s) for s in args.systems]
+    suite_mode = cast(Literal["core", "extended", "v2", "sgcrs"], args.suite)
+    selected_systems = [SystemId(s) for s in args.systems] if args.systems else None
 
     report = run_experiment(
         split=split,
@@ -140,6 +154,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         include_fuzzer=bool(args.include_fuzzer),
         fuzz_budget=int(args.fuzz_budget),
         generate_plots=bool(args.plots),
+        include_adaptive=bool(args.include_adaptive),
+        include_agentdojo_v1=bool(args.include_agentdojo_v1),
     )
 
     print(

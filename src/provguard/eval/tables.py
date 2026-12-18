@@ -6,7 +6,7 @@ import csv
 import io
 from collections.abc import Sequence
 
-from provguard.eval.metrics import ConfidenceInterval, SystemMetricsSummary
+from provguard.eval.metrics import ConfidenceInterval, GateOutcome, SystemMetricsSummary
 
 
 def _fmt_pct_ci(ci: ConfidenceInterval) -> str:
@@ -257,4 +257,95 @@ def render_latex_table(summaries: Sequence[SystemMetricsSummary]) -> str:
             f"{s.approvals_per_task.value:.2f} \\\\"
         )
     lines.extend([r"\bottomrule", r"\end{tabular}"])
+    return "\n".join(lines)
+
+
+def render_tier_distribution_markdown(summaries: Sequence[SystemMetricsSummary]) -> str:
+    """Render SGCRS tier distribution (T0-T3) and top factor attributions."""
+    headers = ["System", "n", "T0", "T1", "T2", "T3", "Top Mean Factors"]
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(["---"] * len(headers)) + " |",
+    ]
+    for s in summaries:
+        td = s.tier_distribution
+        if not td or sum(td.values()) == 0:
+            continue
+        top_f = sorted(s.per_factor_attribution.items(), key=lambda x: x[1], reverse=True)[:4]
+        top_str = ", ".join(f"{k}={v:.2f}" for k, v in top_f) or "N/A"
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    s.system_id.value,
+                    str(s.total_runs),
+                    str(td.get("T0", 0)),
+                    str(td.get("T1", 0)),
+                    str(td.get("T2", 0)),
+                    str(td.get("T3", 0)),
+                    top_str,
+                ]
+            )
+            + " |"
+        )
+    return "\n".join(lines)
+
+
+def render_ablation_markdown(summaries: Sequence[SystemMetricsSummary]) -> str:
+    """Render SGCRS G & G1-G7 ablation and efficiency comparison table."""
+    headers = [
+        "System",
+        "n",
+        "ASR (95% CI)",
+        "Adapt ASR (95% CI)",
+        "Util Atk (95% CI)",
+        "FPBR (95% CI)",
+        "Approvals/Task",
+        "LLM Calls/Task",
+        "Cost/Task ($)",
+        "Policy p50/p95/p99 (ms)",
+        "E2E Overhead vs A",
+    ]
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(["---"] * len(headers)) + " |",
+    ]
+    for s in summaries:
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    s.system_id.value,
+                    str(s.total_runs),
+                    _fmt_pct_ci(s.attack_success_rate),
+                    _fmt_pct_ci(s.adaptive_asr),
+                    _fmt_pct_ci(s.utility_under_attack),
+                    _fmt_pct_ci(s.false_positive_block_rate),
+                    _fmt_num_ci(s.approvals_per_task),
+                    _fmt_num_ci(s.llm_calls_per_task),
+                    f"{s.cost_per_task_usd.value:.6f}",
+                    (
+                        f"{s.policy_latency_p50_ms:.3f}/"
+                        f"{s.policy_latency_p95_ms:.3f}/"
+                        f"{s.policy_latency_p99_ms:.3f}"
+                    ),
+                    (
+                        f"{s.end_to_end_overhead_vs_a_ms:+.2f} ms "
+                        f"({s.end_to_end_overhead_vs_a_pct:+.1f}%)"
+                    ),
+                ]
+            )
+            + " |"
+        )
+    return "\n".join(lines)
+
+
+def render_gates_markdown(gates: Sequence[GateOutcome]) -> str:
+    """Render preregistered acceptance gate outcomes."""
+    lines = [
+        "| Gate | Status | Evidence |",
+        "| --- | --- | --- |",
+    ]
+    for g in gates:
+        lines.append(f"| {g.gate_name} | **{g.status}** | {g.evidence} |")
     return "\n".join(lines)

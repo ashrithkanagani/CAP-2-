@@ -54,6 +54,11 @@ def _record_to_event(record: AuditEventRecord) -> AuditEvent:
     parsed_payload = json.loads(record.payload_json)
     if not isinstance(parsed_payload, dict):
         parsed_payload = {"value": parsed_payload}
+    parsed_factors: list[dict[str, Any]] | None = None
+    if record.risk_factors_json is not None:
+        raw_factors = json.loads(record.risk_factors_json)
+        if isinstance(raw_factors, list):
+            parsed_factors = raw_factors
     return AuditEvent(
         seq=record.seq,
         event_id=record.event_id,
@@ -64,6 +69,10 @@ def _record_to_event(record: AuditEventRecord) -> AuditEvent:
         payload=parsed_payload,
         prev_hash=record.prev_hash,
         event_hash=record.event_hash,
+        risk_score=record.risk_score,
+        risk_tier=record.risk_tier,
+        risk_factors=parsed_factors,
+        risk_policy_sha256=record.risk_policy_sha256,
     )
 
 
@@ -81,8 +90,23 @@ class SqlAuditLog:
         actor: str,
         payload: dict[str, Any],
         document_id: str | None = None,
+        *,
+        risk_score: float | None = None,
+        risk_tier: str | None = None,
+        risk_factors: list[dict[str, Any]] | None = None,
+        risk_policy_sha256: str | None = None,
     ) -> AuditEvent:
         """Append a new event linked via SHA-256 to the previous chain head."""
+        eff_score = risk_score if risk_score is not None else payload.get("risk_score")
+        eff_tier = risk_tier if risk_tier is not None else payload.get("risk_tier")
+        eff_factors = risk_factors if risk_factors is not None else payload.get("risk_factors")
+        eff_policy_sha = (
+            risk_policy_sha256
+            if risk_policy_sha256 is not None
+            else payload.get("risk_policy_sha256")
+        )
+        factors_json = canonical_json(eff_factors) if eff_factors is not None else None
+
         with self._lock, self._db.session() as session:
             last_row = session.execute(
                 select(AuditEventRecord).order_by(AuditEventRecord.seq.desc()).limit(1)
@@ -116,6 +140,10 @@ class SqlAuditLog:
                 payload_json=payload_json,
                 prev_hash=prev_hash,
                 event_hash=event_hash,
+                risk_score=float(eff_score) if eff_score is not None else None,
+                risk_tier=str(eff_tier) if eff_tier is not None else None,
+                risk_factors_json=factors_json,
+                risk_policy_sha256=str(eff_policy_sha) if eff_policy_sha is not None else None,
             )
             session.add(record)
 
@@ -129,6 +157,10 @@ class SqlAuditLog:
             payload=dict(payload),
             prev_hash=prev_hash,
             event_hash=event_hash,
+            risk_score=float(eff_score) if eff_score is not None else None,
+            risk_tier=str(eff_tier) if eff_tier is not None else None,
+            risk_factors=list(eff_factors) if isinstance(eff_factors, list) else None,
+            risk_policy_sha256=str(eff_policy_sha) if eff_policy_sha is not None else None,
         )
 
     def list_events(self, limit: int = 100, offset: int = 0) -> list[AuditEvent]:
